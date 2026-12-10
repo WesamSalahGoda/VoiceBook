@@ -2,64 +2,88 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <link rel="icon" type="image/png" href="VoiceBook.png">
-  <title>مكتبة الكتب الصوتية</title>
+  <link rel="icon" type="VoiceBook/png" href="VoiceBook.png">
+  <title>المحاضرات الصوتية</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
   <div class="container">
-    <img src="VoiceBook.png" alt="VoiceBook Logo" class="logo">
-    <h1 id="bookTitle">مكتبة الكتب الصوتية</h1>
-    <h2 id="bookName">انتظر قليلاً لتحميل الكتاب...</h2>
-    <h3 id="bookSheikh"></h3>
-    <p>اختر رقم المحاضرة للاستماع</p>
+    <header class="header-glass">
+      <a href="VoiceBook.html" class="back-btn">➔ الكتب</a>
+      <img src="VoiceBook.png" alt="VoiceBook Logo" class="logo">
+      <h1 id="bookName">جاري تحميل الكتاب...</h1>
+      <div class="subtitle" id="bookSheikh"></div>
+      <div class="dev-credit" id="bookCountInfo">اختر المحاضرة لبدء الاستماع</div>
+    </header>
 
-    <div class="grid" id="lecturesGrid"></div>
+    <div class="grid" id="lecturesGrid">
+      <div class="loader"></div>
+    </div>
   </div>
 
-  <div class="player-card" id="playerCard" style="display:none;">
-    <button class="close-btn" onclick="closePlayer()">×</button>
-    <div class="player-time-row">
-      <span id="currentTimeLabel">00:00:00</span>
-      <div class="play-circle" id="playBtn">▶
-        <svg class="progress-ring" width="120" height="120">
-          <circle class="progress-ring__circle" stroke="#ffd166" stroke-width="6" fill="transparent" r="54" cx="60" cy="60"/>
-        </svg>
+  <!-- مشغل الصوت الاحترافي العائم -->
+  <div class="pro-player" id="proPlayer">
+    <div class="player-top">
+      <div class="now-playing-info">
+        <div class="eq-bars">
+          <span></span><span></span><span></span>
+        </div>
+        <div class="now-playing-title" id="nowPlayingTitle">المحاضرة 1</div>
       </div>
-      <span id="durationLabel">00:00:00</span>
+      <div class="player-top-actions">
+        <button class="speed-btn" id="speedBtn" title="سرعة التشغيل">1x</button>
+        <button class="close-player-btn" onclick="closePlayer()" title="إغلاق المشغل">×</button>
+      </div>
     </div>
-    <div class="time-controls">
-      <button onclick="decreaseTime()">➖</button>
-      <span id="timeValue">0</span>
-      <button onclick="increaseTime()">➕</button>
+
+    <div class="progress-wrapper">
+      <input type="range" id="seekSlider" class="seek-slider" min="0" max="100" value="0" step="0.1">
+      <div class="time-row">
+        <span id="currentTimeLabel">00:00:00</span>
+        <span id="durationLabel">00:00:00</span>
+      </div>
     </div>
+
+    <div class="controls-row">
+      <button class="ctrl-btn" onclick="playNext()" title="المحاضرة التالية">⏭</button>
+      <button class="ctrl-btn" onclick="skipSeconds(15)" title="تقديم 15 ثانية">+15</button>
+      <button class="play-main-btn" id="playBtn">▶</button>
+      <button class="ctrl-btn" onclick="skipSeconds(-15)" title="تأخير 15 ثانية">-15</button>
+      <button class="ctrl-btn" onclick="playPrev()" title="المحاضرة السابقة">⏮</button>
+    </div>
+
     <audio id="audio" preload="metadata"></audio>
   </div>
 
 <script>
 const lecturesGrid = document.getElementById('lecturesGrid');
-const playerCard = document.getElementById('playerCard');
+const proPlayer = document.getElementById('proPlayer');
 const audio = document.getElementById('audio');
 const playBtn = document.getElementById('playBtn');
+const seekSlider = document.getElementById('seekSlider');
 const currentTimeLabel = document.getElementById('currentTimeLabel');
 const durationLabel = document.getElementById('durationLabel');
-const timeValueEl = document.getElementById('timeValue');
-
-let currentMinutes = 0;
-let maxMinutes = 0;
+const nowPlayingTitle = document.getElementById('nowPlayingTitle');
+const speedBtn = document.getElementById('speedBtn');
 
 const params = new URLSearchParams(window.location.search);
 const bookID = params.get("book");
 
 const sheetUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTi8zqn1us53rSDKQXYudQWh5BHNpDVJAeAK30UFhP48_MBwrXlHKoM9yevR-TUe843ZPBIVJHV_Y2m/pub?gid=0&single=true&output=csv";
 
-function extractFolderAndPattern(fullUrl){
+let playlist = [];
+let currentIndex = -1;
+let isSeeking = false;
+const speeds = [1, 1.25, 1.5, 1.75, 2];
+let speedIdx = 0;
+
+function extractFolderAndPattern(fullUrl) {
   const folder = fullUrl.substring(0, fullUrl.lastIndexOf('/') + 1);
-  const file   = decodeURIComponent(fullUrl.split('/').pop()).trim(); // ⭐⭐⭐
+  const file   = decodeURIComponent(fullUrl.split('/').pop()).trim();
   const match  = file.match(/^(.*?)(\d+)\.(mp3)$/i);
-  if(!match) return null;
+  if (!match) return null;
   return {
     folder,
     prefix: match[1],
@@ -68,12 +92,11 @@ function extractFolderAndPattern(fullUrl){
   };
 }
 
-
 fetch(sheetUrl)
   .then(res => res.text())
   .then(csv => {
     const lines = csv.trim().split("\n");
-    const headers = lines[0].replace(/\uFEFF/g,"").split(",").map(h => h.trim());
+    const headers = lines[0].replace(/\uFEFF/g, "").split(",").map(h => h.trim());
     const rows = lines.slice(1);
 
     const colIndex = {
@@ -85,98 +108,203 @@ fetch(sheetUrl)
     };
 
     const book = rows.map(line => line.split(","))
-                     .find(cols => cols[colIndex.ID] === bookID);
+                     .find(cols => (cols[colIndex.ID] || "").trim() === bookID);
 
-    if(!book){
-      lecturesGrid.innerHTML = "<p>الكتاب غير موجود</p>";
+    if (!book) {
+      lecturesGrid.innerHTML = `<p style="text-align:center; color:#fca5a5;">الكتاب غير موجود</p>`;
       return;
     }
 
-    const bookName = book[colIndex.book];
-    const bookSheikh = book[colIndex.sheikh];
+    const bookName = book[colIndex.book].trim();
+    const bookSheikh = book[colIndex.sheikh].trim();
     const lecturesCount = parseInt(book[colIndex.count]);
-    const inputUrl = book[colIndex.folderUrl];
+    const inputUrl = book[colIndex.folderUrl].trim();
 
     const info = extractFolderAndPattern(inputUrl);
-    if(!info){
-      lecturesGrid.innerHTML = "<p>رابط الملف غير صالح</p>";
+    if (!info) {
+      lecturesGrid.innerHTML = `<p style="text-align:center; color:#fca5a5;">رابط الملف الصوتي غير صالح</p>`;
       return;
     }
 
-    document.getElementById("bookName").textContent = bookName;
+    document.title = `شرح كتاب ${bookName}`;
+    document.getElementById("bookName").textContent = `شرح كتاب ${bookName}`;
     document.getElementById("bookSheikh").textContent = `للشيخ ${bookSheikh}`;
+    document.getElementById("bookCountInfo").textContent = `عدد المحاضرات: ${lecturesCount} محاضرة صوتية`;
 
-    for(let i=1; i<=lecturesCount; i++){
-      const num = String(i).padStart(info.digits,'0');
+    lecturesGrid.innerHTML = "";
+    playlist = [];
+
+    for (let i = 1; i <= lecturesCount; i++) {
+      const num = String(i).padStart(info.digits, '0');
       const audioSrc = `${info.folder}${info.prefix}${num}.${info.ext}`;
+      const title = `المحاضرة ${i}`;
 
-      const btn = document.createElement("button");
-      btn.className = "btn";
-      btn.textContent = `المحاضرة ${i}`;
-      btn.onclick = () => openPlayer(i, audioSrc, btn);
-      lecturesGrid.appendChild(btn);
+      playlist.push({ index: i - 1, number: i, title, src: audioSrc });
+
+      const item = document.createElement("button");
+      item.className = "lecture-item";
+      item.id = `lec-${i - 1}`;
+      item.onclick = () => startLecture(i - 1);
+
+      const savedTime = getSavedProgress(i - 1);
+      const statusText = savedTime > 5 ? `متابعة من ${formatTime(savedTime)}` : "استماع 🎧";
+
+      item.innerHTML = `
+        <div class="lecture-left">
+          <div class="lecture-num">${i}</div>
+          <div class="lecture-name">${title}</div>
+        </div>
+        <div class="lecture-status" id="status-${i - 1}">${statusText}</div>
+      `;
+
+      lecturesGrid.appendChild(item);
     }
+  })
+  .catch(() => {
+    lecturesGrid.innerHTML = `<p style="text-align:center; color:#fca5a5;">حدث خطأ أثناء تحميل المحاضرات، تأكد من اتصالك بالإنترنت.</p>`;
   });
 
-function openPlayer(title, src, btn){
-  stopAudio();
-  audio.src = src;
-  playerCard.style.display = "block";
-  btn.after(playerCard);
+function startLecture(index) {
+  if (index < 0 || index >= playlist.length) return;
+
+  // إزالة التمييز عن المحاضرة السابقة
+  document.querySelectorAll('.lecture-item').forEach(el => el.classList.remove('active'));
+
+  currentIndex = index;
+  const track = playlist[index];
+
+  const activeEl = document.getElementById(`lec-${index}`);
+  if (activeEl) activeEl.classList.add('active');
+
+  nowPlayingTitle.textContent = track.title;
+  proPlayer.classList.add('visible');
+
+  audio.src = track.src;
+  audio.playbackRate = speeds[speedIdx];
   audio.load();
+
+  const savedTime = getSavedProgress(index);
+  audio.addEventListener('loadedmetadata', function onMeta() {
+    durationLabel.textContent = formatTime(audio.duration);
+    if (savedTime > 5 && savedTime < audio.duration - 5) {
+      audio.currentTime = savedTime;
+    }
+    audio.play().catch(() => {});
+    audio.removeEventListener('loadedmetadata', onMeta);
+  });
+}
+
+function closePlayer() {
   audio.pause();
+  proPlayer.classList.remove('visible', 'playing');
+  document.querySelectorAll('.lecture-item').forEach(el => el.classList.remove('active'));
+}
+
+playBtn.addEventListener("click", () => {
+  if (audio.paused) {
+    audio.play();
+  } else {
+    audio.pause();
+  }
+});
+
+audio.addEventListener("play", () => {
+  playBtn.textContent = "⏸";
+  proPlayer.classList.add("playing");
+  const statusEl = document.getElementById(`status-${currentIndex}`);
+  if (statusEl) statusEl.textContent = "قيد التشغيل 🔊";
+});
+
+audio.addEventListener("pause", () => {
   playBtn.textContent = "▶";
-  currentMinutes = 0;
-  timeValueEl.textContent = currentMinutes;
-}
-
-function closePlayer(){ audio.pause(); playerCard.style.display = "none"; }
-
-const progressCircle = document.querySelector('.progress-ring__circle');
-const radius = progressCircle.r.baseVal.value;
-const circumference = 2 * Math.PI * radius;
-progressCircle.style.strokeDasharray = `${circumference} ${circumference}`;
-progressCircle.style.strokeDashoffset = circumference;
-
-function setProgress(percent){
-  const offset = circumference - (percent/100)*circumference;
-  progressCircle.style.strokeDashoffset = offset;
-}
-
-playBtn.addEventListener("click", ()=>{
-  if(audio.paused){ audio.play(); playBtn.textContent='⏸'; }
-  else { audio.pause(); playBtn.textContent='▶'; }
+  proPlayer.classList.remove("playing");
 });
 
-audio.addEventListener("timeupdate", ()=>{
-  const percent = (audio.currentTime/audio.duration)*100;
-  setProgress(percent);
-  currentTimeLabel.textContent = formatTime(audio.currentTime);
+audio.addEventListener("timeupdate", () => {
+  if (!isSeeking && audio.duration) {
+    const percent = (audio.currentTime / audio.duration) * 100;
+    seekSlider.value = percent;
+    updateSliderFill(percent);
+    currentTimeLabel.textContent = formatTime(audio.currentTime);
+    saveProgress(currentIndex, audio.currentTime);
+  }
 });
 
-audio.addEventListener("loadedmetadata", ()=>{
-  maxMinutes = Math.floor(audio.duration/60);
-  if(maxMinutes<1) maxMinutes=1;
-  durationLabel.textContent = formatTime(audio.duration);
+// التشغيل التلقائي للمحاضرة التالية عند الانتهاء
+audio.addEventListener("ended", () => {
+  saveProgress(currentIndex, 0);
+  const statusEl = document.getElementById(`status-${currentIndex}`);
+  if (statusEl) statusEl.textContent = "تم الاستماع ✓";
+
+  if (currentIndex + 1 < playlist.length) {
+    startLecture(currentIndex + 1);
+  } else {
+    playBtn.textContent = "▶";
+    proPlayer.classList.remove("playing");
+  }
 });
 
-function increaseTime(){ if(audio.paused && currentMinutes<maxMinutes){ currentMinutes++; updateMinuteLabel(); } }
-function decreaseTime(){ if(audio.paused && currentMinutes>0){ currentMinutes--; updateMinuteLabel(); } }
-function updateMinuteLabel(){ timeValueEl.textContent = currentMinutes; audio.currentTime = currentMinutes*60; }
+// التحكم في شريط التقدم (Seek)
+seekSlider.addEventListener("input", () => {
+  isSeeking = true;
+  const percent = seekSlider.value;
+  updateSliderFill(percent);
+  if (audio.duration) {
+    currentTimeLabel.textContent = formatTime((percent / 100) * audio.duration);
+  }
+});
 
-function formatTime(totalSeconds){
-  const h = Math.floor(totalSeconds/3600);
-  const m = Math.floor((totalSeconds%3600)/60);
-  const s = Math.floor(totalSeconds%60);
-  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+seekSlider.addEventListener("change", () => {
+  if (audio.duration) {
+    audio.currentTime = (seekSlider.value / 100) * audio.duration;
+  }
+  isSeeking = false;
+});
+
+function updateSliderFill(percent) {
+  seekSlider.style.background = `linear-gradient(to right, var(--accent-gold) ${percent}%, rgba(255,255,255,0.15) ${percent}%)`;
 }
 
-function stopAudio(){ audio.pause(); playBtn.textContent='▶'; }
+function skipSeconds(sec) {
+  if (!audio.duration) return;
+  audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + sec));
+}
+
+function playNext() {
+  if (currentIndex + 1 < playlist.length) startLecture(currentIndex + 1);
+}
+
+function playPrev() {
+  if (currentIndex - 1 >= 0) startLecture(currentIndex - 1);
+}
+
+// تغيير سرعة التشغيل
+speedBtn.addEventListener("click", () => {
+  speedIdx = (speedIdx + 1) % speeds.length;
+  const newSpeed = speeds[speedIdx];
+  audio.playbackRate = newSpeed;
+  speedBtn.textContent = `${newSpeed}x`;
+});
+
+// حفظ واسترجاع موضع الاستماع لكل محاضرة
+function saveProgress(lecIdx, time) {
+  if (!bookID || lecIdx < 0) return;
+  localStorage.setItem(`vb_prog_${bookID}_${lecIdx}`, Math.floor(time));
+}
+
+function getSavedProgress(lecIdx) {
+  if (!bookID) return 0;
+  return parseInt(localStorage.getItem(`vb_prog_${bookID}_${lecIdx}`)) || 0;
+}
+
+function formatTime(totalSeconds) {
+  if (isNaN(totalSeconds)) return "00:00:00";
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = Math.floor(totalSeconds % 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 </script>
 
 </body>
 </html>
-
-
-
-

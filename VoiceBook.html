@@ -3,81 +3,134 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <link rel="icon" type="image/png" href="VoiceBook.png">
+  <link rel="icon" type="VoiceBook/png" href="VoiceBook.png">
   <title>مكتبة الكتب الصوتية</title>
   <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
 
   <div class="container">
+    <header class="header-glass">
+      <img src="VoiceBook.png" alt="VoiceBook Logo" class="logo">
+      <h1>مكتبة الكتب الصوتية</h1>
+      <div class="subtitle">استمع إلى شروحات الكتب العلمية بوضوح وسهولة</div>
+      <div class="dev-credit">إعداد : م / وسام صلاح جودة</div>
+    </header>
 
-    <img src="VoiceBook.png" alt="VoiceBook Logo" class="logo">
-
-    <h1>مكتبة الكتب الصوتية</h1>
-    <h3>إعداد : م / وسام صلاح جودة</h3>
-    <h3>اختر أحد الكتب للاستماع</h3>
-
-    <!-- قائمة الكتب -->
-    <div id="books" class="grid"></div>
-
-    <div class="footer">
-      يتم التحديث تلقائيًا عند إضافة كتب جديدة
+    <div class="search-box">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="ابحث باسم الكتاب أو اسم الشيخ...">
     </div>
 
+    <div id="books" class="grid">
+      <div class="loader"></div>
+    </div>
+
+    <div class="footer">
+      يتم تحديث المكتبة تلقائياً عند إضافة كتب جديدة
+    </div>
   </div>
 
 <script>
 const sheetUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTi8zqn1us53rSDKQXYudQWh5BHNpDVJAeAK30UFhP48_MBwrXlHKoM9yevR-TUe843ZPBIVJHV_Y2m/pub?gid=0&single=true&output=csv";
+const CACHE_KEY = "voicebook_library_cache_v2";
 
+const container = document.getElementById("books");
+const searchInput = document.getElementById("searchInput");
+let allBooks = [];
+
+function parseCSV(csv) {
+  const lines = csv.trim().split("\n");
+  const headers = lines[0].replace(/\uFEFF/g, "").split(",").map(h => h.trim());
+  const rows = lines.slice(1);
+
+  const colIndex = {
+    ID: headers.indexOf("ID"),
+    book: headers.indexOf("book"),
+    sheikh: headers.indexOf("sheikh"),
+    count: headers.indexOf("count")
+  };
+
+  return rows
+    .filter(line => line.trim())
+    .map(line => {
+      const cols = line.split(",");
+      return {
+        ID: (cols[colIndex.ID] || "").trim(),
+        book: (cols[colIndex.book] || "").trim(),
+        sheikh: (cols[colIndex.sheikh] || "").trim(),
+        count: (cols[colIndex.count] || "0").trim()
+      };
+    })
+    .filter(item => item.ID && item.book);
+}
+
+function renderBooks(list) {
+  container.innerHTML = "";
+  if (list.length === 0) {
+    container.innerHTML = `<p style="text-align:center; color:var(--text-muted); padding:20px;">لا توجد نتائج مطابقة للبحث</p>`;
+    return;
+  }
+
+  list.forEach(item => {
+    const card = document.createElement("button");
+    card.className = "book-card";
+    card.onclick = () => {
+      window.location.href = `Lectures.html?book=${encodeURIComponent(item.ID)}`;
+    };
+
+    card.innerHTML = `
+      <div class="book-icon">📘</div>
+      <div class="book-info">
+        <div class="book-title">شرح كتاب ${item.book}</div>
+        <div class="book-meta">
+          <span>🎙️ الشيخ ${item.sheikh}</span>
+          <span class="badge-count">${item.count} محاضرة</span>
+        </div>
+      </div>
+      <div class="arrow-icon">❮</div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+// عرض البيانات المخزنة مؤقتاً فوراً لسرعة الاستجابة
+const cached = localStorage.getItem(CACHE_KEY);
+if (cached) {
+  try {
+    allBooks = JSON.parse(cached);
+    renderBooks(allBooks);
+  } catch (e) {}
+}
+
+// جلب أحدث البيانات من السيرفر وتحديث الواجهة
 fetch(sheetUrl)
   .then(res => res.text())
   .then(csv => {
-    const lines = csv.trim().split("\n");
-    const headers = lines[0].replace(/\uFEFF/g, "").split(",").map(h => h.trim());
-    const rows = lines.slice(1);
-
-    const colIndex = {
-      ID: headers.indexOf("ID"),
-      book: headers.indexOf("book"),
-      sheikh: headers.indexOf("sheikh"),
-      count: headers.indexOf("count")
-    };
-
-    const container = document.getElementById("books");
-
-    rows.forEach(line => {
-      if (!line.trim()) return;
-
-      const cols = line.split(",");
-      const ID     = cols[colIndex.ID];
-      const book   = cols[colIndex.book];
-      const sheikh = cols[colIndex.sheikh];
-      const count  = cols[colIndex.count];
-
-      // زر متوافق مع style.css
-      const btn = document.createElement("button");
-      btn.className = "btn";
-      btn.onclick = () => {
-        window.location.href = `Lectures.html?book=${ID}`;
-      };
-
-      btn.innerHTML = `
-        📙 شرح كتاب ${book}<br>
-        <small>${count} محاضرة صوتية 🔊 للشيخ ${sheikh}</small>
-      `;
-
-      container.appendChild(btn);
-    });
+    const freshBooks = parseCSV(csv);
+    if (freshBooks.length > 0) {
+      allBooks = freshBooks;
+      localStorage.setItem(CACHE_KEY, JSON.stringify(freshBooks));
+      if (!searchInput.value.trim()) {
+        renderBooks(allBooks);
+      }
+    }
   })
-  .catch(err => console.error(err));
+  .catch(err => {
+    if (allBooks.length === 0) {
+      container.innerHTML = `<p style="text-align:center; color:#fca5a5;">تعذر الاتصال بالإنترنت، يرجى المحاولة مرة أخرى.</p>`;
+    }
+  });
+
+// البحث الفوري
+searchInput.addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  const filtered = allBooks.filter(b =>
+    b.book.toLowerCase().includes(q) || b.sheikh.toLowerCase().includes(q)
+  );
+  renderBooks(filtered);
+});
 </script>
 
 </body>
 </html>
-
-
-
-
-
-
