@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <link rel="icon" type="VoiceBook/png" href="VoiceBook.png">
+  <link rel="icon" type="image/png" href="VoiceBook.png">
   <title>مكتبة الكتب الصوتية</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -39,9 +39,52 @@ const container = document.getElementById("books");
 const searchInput = document.getElementById("searchInput");
 let allBooks = [];
 
+function safeGetStorage(key) {
+  try {
+    return window.localStorage ? window.localStorage.getItem(key) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function safeSetStorage(key, value) {
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem(key, value);
+    }
+  } catch (e) {}
+}
+
+function splitCSVLine(line) {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
 function parseCSV(csv) {
-  const lines = csv.trim().split("\n");
-  const headers = lines[0].replace(/\uFEFF/g, "").split(",").map(h => h.trim());
+  const lines = csv.replace(/\r/g, "").trim().split("\n");
+  if (lines.length < 2) return [];
+
+  const headers = splitCSVLine(lines[0].replace(/^\uFEFF/, ""));
   const rows = lines.slice(1);
 
   const colIndex = {
@@ -54,12 +97,12 @@ function parseCSV(csv) {
   return rows
     .filter(line => line.trim())
     .map(line => {
-      const cols = line.split(",");
+      const cols = splitCSVLine(line);
       return {
-        ID: (cols[colIndex.ID] || "").trim(),
-        book: (cols[colIndex.book] || "").trim(),
-        sheikh: (cols[colIndex.sheikh] || "").trim(),
-        count: (cols[colIndex.count] || "0").trim()
+        ID: colIndex.ID >= 0 ? (cols[colIndex.ID] || "").trim() : "",
+        book: colIndex.book >= 0 ? (cols[colIndex.book] || "").trim() : "",
+        sheikh: colIndex.sheikh >= 0 ? (cols[colIndex.sheikh] || "").trim() : "",
+        count: colIndex.count >= 0 ? (cols[colIndex.count] || "0").trim() : "0"
       };
     })
     .filter(item => item.ID && item.book);
@@ -75,6 +118,7 @@ function renderBooks(list) {
   list.forEach(item => {
     const card = document.createElement("button");
     card.className = "book-card";
+    card.type = "button";
     card.onclick = () => {
       window.location.href = `Lectures.html?book=${encodeURIComponent(item.ID)}`;
     };
@@ -94,35 +138,40 @@ function renderBooks(list) {
   });
 }
 
-// عرض البيانات المخزنة مؤقتاً فوراً لسرعة الاستجابة
-const cached = localStorage.getItem(CACHE_KEY);
+const cached = safeGetStorage(CACHE_KEY);
 if (cached) {
   try {
-    allBooks = JSON.parse(cached);
-    renderBooks(allBooks);
+    const parsedCache = JSON.parse(cached);
+    if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+      allBooks = parsedCache;
+      renderBooks(allBooks);
+    }
   } catch (e) {}
 }
 
-// جلب أحدث البيانات من السيرفر وتحديث الواجهة
-fetch(sheetUrl)
-  .then(res => res.text())
+fetch(sheetUrl, { cache: "no-store" })
+  .then(res => {
+    if (!res.ok) throw new Error("Network error");
+    return res.text();
+  })
   .then(csv => {
     const freshBooks = parseCSV(csv);
     if (freshBooks.length > 0) {
       allBooks = freshBooks;
-      localStorage.setItem(CACHE_KEY, JSON.stringify(freshBooks));
+      safeSetStorage(CACHE_KEY, JSON.stringify(freshBooks));
       if (!searchInput.value.trim()) {
         renderBooks(allBooks);
       }
+    } else if (allBooks.length === 0) {
+      container.innerHTML = `<p style="text-align:center; color:#fca5a5;">لم يتم العثور على كتب في الجدول.</p>`;
     }
   })
-  .catch(err => {
+  .catch(() => {
     if (allBooks.length === 0) {
-      container.innerHTML = `<p style="text-align:center; color:#fca5a5;">تعذر الاتصال بالإنترنت، يرجى المحاولة مرة أخرى.</p>`;
+      container.innerHTML = `<p style="text-align:center; color:#fca5a5;">تعذر تحميل القائمة، تأكد من الاتصال بالإنترنت أو من مشاركة جدول البيانات للعامة.</p>`;
     }
   });
 
-// البحث الفوري
 searchInput.addEventListener("input", (e) => {
   const q = e.target.value.trim().toLowerCase();
   const filtered = allBooks.filter(b =>
